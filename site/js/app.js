@@ -146,6 +146,10 @@ async function init() {
     brands = dataset.brands;
     fuse = new Fuse(brands, { keys: ['key'], threshold: 0.3, ignoreLocation: true, minMatchCharLength: 2 });
     $('updated').textContent = `Datos actualizados: ${fmtDate(dataset.generated_at)}`;
+    if (dataset.cfk_stale) {
+      $('cfk-stale').textContent = `Los datos de Cruelty-Free Kitty son del ${fmtDate(dataset.cfk_stale.data_date)}: dejó de publicarlos y no pudimos actualizarlos.`;
+      $('cfk-stale').hidden = false;
+    }
   } catch {
     status.hidden = false;
     status.textContent = 'No pudimos cargar los datos. Probá de nuevo más tarde.';

@@ -1,7 +1,7 @@
 // The data job with safety rails: fetch every Source, validate, and only then hand the result to `write`.
 // Any problem throws, so the caller exits non-zero and nothing (dataset or cache) is written.
 import { SOURCES, SOURCE_LABELS } from '../src/labels.js';
-import { buildDataset } from './build-dataset.js';
+import { buildDataset, reuseCfk, CFK_PRIVATE_CODE } from './build-dataset.js';
 
 const FIRST_RUN_MINIMUM_COUNTS = { cfk: 1300, lb: 2000, cfi: 350 };
 export const FIRST_RUN_MINIMUMS = Object.fromEntries(SOURCES.map((s) => [s.key, FIRST_RUN_MINIMUM_COUNTS[s.key]]));
@@ -27,10 +27,19 @@ export function checkCounts(counts, previous, minimums = FIRST_RUN_MINIMUMS) {
 
 export async function runJob({ fetchers, loadPrevious, loadAliases, refreshDetails, write, log, minimums = FIRST_RUN_MINIMUMS }) {
   const raw = {};
+  const previous = loadPrevious();
   for (const { key: source } of SOURCES) {
     try {
       raw[source] = await fetchers[source]();
     } catch (err) {
+      // Cruelty-Free Kitty made its REST API private: keep its entries from the previous dataset.
+      // Every other failure, from any Source, is still fatal.
+      const reused = source === 'cfk' && err.status === 401 && err.code === CFK_PRIVATE_CODE ? reuseCfk(previous) : null;
+      if (reused) {
+        raw.cfk = reused;
+        log(`warning: ${CFK_PRIVATE_CODE}: Cruelty-Free Kitty's API now requires authentication (${err.message}). Reusing its data from ${reused.reused[0].fetched_at.slice(0, 10)}, which is stale.`);
+        continue;
+      }
       throw new Error(`${SOURCE_LABELS[source]} fetch failed: ${err.message}`);
     }
   }
@@ -41,7 +50,7 @@ export async function runJob({ fetchers, loadPrevious, loadAliases, refreshDetai
     lbDetails,
     aliases: loadAliases(),
   });
-  checkCounts(dataset.counts, loadPrevious()?.counts ?? null, minimums);
+  checkCounts(dataset.counts, previous?.counts ?? null, minimums);
   for (const w of warnings) log(`warning: ${w}`);
   write({ dataset, cache: lbDetails });
   return dataset;
