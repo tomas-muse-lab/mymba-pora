@@ -3,6 +3,7 @@ import { decodeEntities, normalizeName } from '../src/normalize.js';
 import { SOURCES, SOURCE_LABELS } from '../src/labels.js';
 import { LB_DETAIL_URL } from './fetch-lb.js';
 
+export const CFK_PRIVATE_CODE = 'cfk_rest_private';
 const KNOWN_STATUSES = new Set(['Yes', 'No', 'Grey Area']);
 const FLAG_KEYS = [
   'finished_products_tested_on_animals',
@@ -163,11 +164,45 @@ function applyAliases(brands, aliases, warnings) {
   }
 }
 
+// Cruelty-Free Kitty entries taken from a previous dataset, for when CFK's REST API is private.
+// The entries keep their original `fetched_at`, so the date they report never moves while they are reused.
+export function reuseCfk(previous) {
+  const entries = previous?.brands?.map((b) => b.sources?.cfk).filter(Boolean) ?? [];
+  return entries.length ? { reused: entries } : null;
+}
+
 export function buildDataset({ generatedAt, cfk, lb, cfi, lbDetails = {}, aliases }) {
-  if (!cfk?.items?.length) throw new Error(`${SOURCE_LABELS.cfk} returned no brands`);
-  if (!cfk.parents?.length) throw new Error(`${SOURCE_LABELS.cfk} returned no parent companies`);
   const warnings = [];
   const brands = [];
+  let cfkStale;
+  if (cfk?.reused) {
+    for (const entry of cfk.reused) brands.push({ name: entry.name, key: normalizeName(entry.name), sources: { cfk: entry } });
+    cfkStale = { reason: CFK_PRIVATE_CODE, data_date: cfk.reused.map((e) => e.fetched_at).sort()[0] };
+  } else {
+    addCfkBrands(brands, cfk, warnings);
+  }
+  const counts = { cfk: brands.length };
+  if (lb) {
+    mergeSource(brands, 'lb', lb, (item, raw) => lbEntry(item, raw, lbDetails[item.BrandId]), warnings);
+    counts.lb = lb.items.length;
+  }
+  if (cfi) {
+    mergeSource(brands, 'cfi', cfi, cfiEntry, warnings);
+    counts.cfi = cfi.items.length;
+  }
+  // Reused CFK entries already had their `ignore` Aliases applied, and re-applying one matches by normalized
+  // name, so it could drop a different entry (an ignored "Muji" would take "MUJI" with it).
+  const ignore = (aliases?.ignore ?? []).filter((ref) => !(cfkStale && ref?.source === 'cfk'));
+  applyAliases(brands, { ...aliases, ignore }, warnings);
+  const sortLink = (b) => SOURCES.map((s) => b.sources[s.key]?.link).find(Boolean) ?? '';
+  brands.sort((a, b) => a.key.localeCompare(b.key) || sortLink(a).localeCompare(sortLink(b)));
+  const dataset = { generated_at: generatedAt, counts, ...(cfkStale && { cfk_stale: cfkStale }), brands };
+  return { dataset, warnings };
+}
+
+function addCfkBrands(brands, cfk, warnings) {
+  if (!cfk?.items?.length) throw new Error(`${SOURCE_LABELS.cfk} returned no brands`);
+  if (!cfk.parents?.length) throw new Error(`${SOURCE_LABELS.cfk} returned no parent companies`);
   const seen = new Map();
   const unknownStatuses = new Set();
   const statusOf = parentStatusLookup(cfk.parents);
@@ -193,18 +228,4 @@ export function buildDataset({ generatedAt, cfk, lb, cfi, lbDetails = {}, aliase
       `${SOURCE_LABELS.cfk} parent companies not in its parent company list (shown without a status): ${[...missingParents].map((n) => JSON.stringify(n)).join(', ')}`,
     );
   }
-
-  const counts = { cfk: brands.length };
-  if (lb) {
-    mergeSource(brands, 'lb', lb, (item, raw) => lbEntry(item, raw, lbDetails[item.BrandId]), warnings);
-    counts.lb = lb.items.length;
-  }
-  if (cfi) {
-    mergeSource(brands, 'cfi', cfi, cfiEntry, warnings);
-    counts.cfi = cfi.items.length;
-  }
-  applyAliases(brands, aliases, warnings);
-  const sortLink = (b) => SOURCES.map((s) => b.sources[s.key]?.link).find(Boolean) ?? '';
-  brands.sort((a, b) => a.key.localeCompare(b.key) || sortLink(a).localeCompare(sortLink(b)));
-  return { dataset: { generated_at: generatedAt, counts, brands }, warnings };
 }
