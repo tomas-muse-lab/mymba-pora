@@ -77,7 +77,7 @@ The five rules, in order:
 4. Not certified, CFK `Grey Area` (or any unknown value): Grey area, with a reason built from the CFK testing flags that are not "No" (finished products, ingredients, suppliers, third parties, and a derived "sold where required by law").
 5. In no Source: Unknown, with three questions to ask the brand.
 
-Notes qualify the Verdict but never change it. In this order (rules 2-4 only get the CFK ones):
+Notes qualify the Verdict but never change it. In this order (rules 2-4 only get the Notes that come from CFK):
 
 - CFK lists a certified brand as not cruelty-free (disagreement, with the CFK entry date; Leaping Bunny is audited, so the CFK entry may be stale).
 - Parent company: Leaping Bunny `IsDirtyParent`, or a CFK parent company that tests on animals.
